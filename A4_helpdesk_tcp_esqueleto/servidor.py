@@ -56,19 +56,50 @@ class RepositorioChamados:
 
     def criar(self, titulo: str, descricao: str, prioridade: str, autor: str) -> Dict[str, Any]:
         """Cria um novo chamado com ID sequencial único e status inicial 'ABERTO'."""
-        # TODO (C05 / C10): Use `with self._lock:` para gerar o próximo ID,
-        # registrar o dicionário do chamado em `self._chamados` e retornar uma cópia.
-        raise NotImplementedError("Implemente RepositorioChamados.criar()")
+        with self._lock:
+            # pegando o proximo id
+            chamado_id = self._proximo_id
+            self._proximo_id += 1
+
+            # dicionario do chamado
+            chamado = {
+                "id": chamado_id,
+                "titulo": titulo,
+                "descricao": descricao,
+                "prioridade": prioridade,
+                "status": "ABERTO",
+                "autor": autor,
+                "criado_em": datetime.now(timezone.utc).isoformat(),
+                "resolucao": None,
+            }
+
+            # salvando dicionario
+            self._chamados[chamado_id] = chamado
+
+            #retornando uma copia (para não alterar o dicionario original fora da funcao)
+            return dict(chamado)
+
 
     def listar(self, filtro_status: Optional[str] = None) -> list[Dict[str, Any]]:
         """Retorna a lista de chamados (opcionalmente filtrada por status) ordenada por ID."""
-        # TODO (C06 / C10): Use `with self._lock:` para ler `self._chamados` com segurança.
-        raise NotImplementedError("Implemente RepositorioChamados.listar()")
+        with self._lock:
+            # pegar os chaados ordenados pelo ID
+            chamados = sorted(self._chamados.values(), key=lambda c: c["id"])
+            if filtro_status:
+                return [dict(c) for c in chamados if c["status"] == filtro_status]
+            return [dict(c) for c in chamados]
 
     def consultar(self, chamado_id: int) -> Optional[Dict[str, Any]]:
         """Busca um chamado pelo ID ou retorna None caso não exista."""
-        # TODO (C06 / C10): Use `with self._lock:` para consultar o chamado.
-        raise NotImplementedError("Implemente RepositorioChamados.consultar()")
+        with self._lock:
+            # pega o chamado
+            chamado = self._chamados.get(chamado_id)
+            # se existir chamado
+            if chamado:
+                # retorna a copia do dicionario chamado
+                return dict(chamado)
+            # senao, retorna none
+            return None
 
     def atualizar(
         self,
@@ -77,9 +108,28 @@ class RepositorioChamados:
         resolucao: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """Atualiza o status (e resolução opcional) de um chamado existente."""
-        # TODO (C07 / C10): Use `with self._lock:` para atualizar o chamado ou retornar None.
-        raise NotImplementedError("Implemente RepositorioChamados.atualizar()")
+        with self._lock:
+            # pega o chamado
+            chamado = self._chamados.get(chamado_id)
+            # se existir chamado
+            if chamado:
+                # atualiza o status
+                chamado["status"] = novo_status
+                # se existir resolução
+                if resolucao:
+                    # atualiza resolucao
+                    chamado["resolucao"] = resolucao
+                # retorna copia do dicionario chamado
+                return dict(chamado)
+            return None
 
+    def deletar(self, chamado_id: int) -> Optional[Dict[str, Any]]:
+        """Remove permanentemente um chamado pelo ID ou retorna None se não existir."""
+        with self._lock:
+            chamado = self._chamados.pop(chamado_id, None)
+            if chamado is None:
+                return None
+            return dict(chamado)
 
 class ServidorHelpDesk:
     """Servidor TCP multithread para atendimento de requisições HelpDesk-TCP."""

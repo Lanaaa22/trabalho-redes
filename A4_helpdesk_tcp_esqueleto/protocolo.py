@@ -32,24 +32,25 @@ class ErroProtocolo(Exception):
     pass
 
 
+# junta e remonta no buffer
 def recv_exact(sock: socket.socket, num_bytes: int) -> Optional[bytes]:
-    """
-    Lê exatamente `num_bytes` do socket TCP, lidando com leituras parciais.
-
-    Por que isso é necessário?
-    No TCP, uma única chamada `sock.recv(N)` pode retornar menos que `N` bytes
-    devido à segmentação na rede ou ao tamanho do buffer do sistema operacional.
-
-    Retorno esperado:
-        - `bytes`: exatamente `num_bytes` bytes lidos.
-        - `None`: se o par encerrou a conexão (EOF) antes de enviar qualquer byte.
-
-    Exceções:
-        - `ErroProtocolo`: se a conexão fechar no meio de uma mensagem incompleta.
-    """
-    # TODO (C02): Implemente um laço `while` acumulando os bytes recebidos via
-    # `sock.recv(...)` até atingir `num_bytes` ou detectar EOF (`b""`).
-    raise NotImplementedError("Implemente a função recv_exact() em protocolo.py")
+    buffer = bytearray()
+    # enquanto não tiver todos os dados não estão no buffer, continua lendo os dados
+    while len(buffer) < num_bytes:
+        # pede ao socket o que falta para completar o buffer
+        pedaco = sock.recv(num_bytes - len(buffer))
+        # fica "True" quando o outro lado fechar a conexão
+        if not pedaco:
+            #encerramento normal e avisa ao servidor que fechou
+            if len(buffer) == 0:
+                return None
+            elif len(buffer) > 0:
+                # conexão fechou, mas faltaram bytes
+                raise ErroProtocolo("Conexão fechada prematuramente")
+        # coloca o pedaço no buffer
+        buffer.extend(pedaco)
+    # converte o bytearray para bytes e retorna
+    return bytes(buffer) 
 
 
 def enviar_mensagem(sock: socket.socket, payload: Dict[str, Any]) -> None:
@@ -57,12 +58,18 @@ def enviar_mensagem(sock: socket.socket, payload: Dict[str, Any]) -> None:
     Serializa um dicionário Python em JSON UTF-8, adiciona o cabeçalho de 4 bytes
     com o tamanho do payload (`struct.pack("!I", tamanho)`) e envia via `sendall`.
     """
-    # TODO (C02 / C03):
-    # 1. Converta `payload` para string JSON e codifique em bytes UTF-8.
-    # 2. Valide se o tamanho não ultrapassa `MAX_MSG_SIZE`.
-    # 3. Empacote o tamanho em 4 bytes Big-Endian (`struct.pack(HEADER_FORMAT, tamanho)`).
-    # 4. Envie cabeçalho + corpo usando `sock.sendall(...)`.
-    raise NotImplementedError("Implemente a função enviar_mensagem() em protocolo.py")
+    # converte o payload para string
+    texto_json = json.dumps(payload, ensure_ascii=False)
+    # codifica em bytes UTF-8
+    corpo = texto_json.encode("utf-8")
+    #validar se o tamanho nao ultrapassa MAX_MSG_SIZE
+    tamanho = len(corpo)
+    if tamanho > MAX_MSG_SIZE or tamanho == 0:
+        raise ErroProtocolo("Mensagem muito grande ou vazia")
+    # cria cabeçalho de 4 bytes
+    cabecalho = struct.pack(HEADER_FORMAT, tamanho)
+    # envia cabeçalho + corpo
+    sock.sendall(cabecalho + corpo)
 
 
 def receber_mensagem(sock: socket.socket) -> Optional[Dict[str, Any]]:
@@ -76,10 +83,30 @@ def receber_mensagem(sock: socket.socket) -> Optional[Dict[str, Any]]:
     Exceções:
         - `ErroProtocolo`: se o tamanho for inválido (0 ou > MAX_MSG_SIZE) ou o JSON for inválido.
     """
-    # TODO (C02 / C03):
-    # 1. Leia `HEADER_SIZE` bytes usando `recv_exact(sock, HEADER_SIZE)`. Se None, retorne None.
-    # 2. Desempacote o tamanho com `struct.unpack(HEADER_FORMAT, cabecalho)`.
-    # 3. Valide o tamanho (0 < tamanho <= MAX_MSG_SIZE).
-    # 4. Leia `tamanho` bytes do corpo usando `recv_exact(sock, tamanho)`.
-    # 5. Decodifique UTF-8 e faça `json.loads(...)`, tratando erros com `ErroProtocolo`.
-    raise NotImplementedError("Implemente a função receber_mensagem() em protocolo.py")
+
+    # ler os 4 bytes do cabeçalho
+    cabecalho = recv_exact(sock, HEADER_SIZE)
+    if cabecalho is None:
+        return None
+    # transforma os 4 bytes em numero inteiro
+    (tamanho,) = struct.unpack(HEADER_FORMAT, cabecalho)
+
+    # valida tamanho
+    if tamanho == 0 or tamanho > MAX_MSG_SIZE:
+        raise ErroProtocolo("tamanho inválido")
+
+    corpo = recv_exact(sock, tamanho)
+    if corpo is None:
+        raise ErroProtocolo("Conexão encerrada prematuramente.")
+
+    try:
+        texto_json = corpo.decode("utf-8")
+        dados = json.loads(texto_json)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ErroProtocolo(f"JSON ou UTF-8 inválido: {exc}") from exc
+
+    if not isinstance(dados, dict):
+        raise ErroProtocolo("A mensagem JSON deve ser um objeto (dicionário)")
+
+    return dados
+    
