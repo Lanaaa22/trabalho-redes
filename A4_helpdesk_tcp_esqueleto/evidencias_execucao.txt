@@ -1,0 +1,1 @@
+Substitua este conteúdo executando `python3 testar_local.py` (ou colando aqui os logs completos de execução do servidor e de múltiplos clientes simultâneos comprovando os cenários da rubrica).
